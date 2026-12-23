@@ -209,13 +209,56 @@ function byline_meta_schema(): array {
 	];
 }
 
+/**
+ * Sanitize the byline meta before it is saved.
+ *
+ * Keys outside of the known schema are kept, since plugins can add their own
+ * through the `byline_manager_post_byline_meta` filter.
+ *
+ * @param mixed $byline Byline meta.
+ * @return array
+ */
+function sanitize_byline_meta( $byline ): array {
+	if ( ! is_array( $byline ) ) {
+		return [];
+	}
+
+	if ( ! isset( $byline['profiles'] ) ) {
+		return $byline;
+	}
+
+	$byline['profiles'] = array_filter( (array) $byline['profiles'], 'is_array' );
+
+	foreach ( $byline['profiles'] as &$entry ) {
+		if ( ! isset( $entry['atts'] ) || ! is_array( $entry['atts'] ) ) {
+			$entry['atts'] = [];
+		}
+
+		foreach ( [ 'term_id', 'post_id' ] as $key ) {
+			if ( isset( $entry['atts'][ $key ] ) ) {
+				$entry['atts'][ $key ] = absint( $entry['atts'][ $key ] );
+			}
+		}
+
+		if ( isset( $entry['atts']['text'] ) ) {
+			$text = is_scalar( $entry['atts']['text'] ) ? (string) $entry['atts']['text'] : '';
+
+			// KSES encodes bare ampersands, which the editor would then display as "&amp;".
+			$entry['atts']['text'] = str_contains( $text, '<' ) ? wp_kses_post( $text ) : $text;
+		}
+	}
+
+	return $byline;
+}
+
 register_post_meta(
 	'',
 	'byline',
 	[
-		'single'       => true,
-		'type'         => 'object',
-		'show_in_rest' => [
+		'single'            => true,
+		'type'              => 'object',
+		'sanitize_callback' => __NAMESPACE__ . '\sanitize_byline_meta',
+		'show_in_rest'      => [
 			'schema' => byline_meta_schema(),
 		],
 	]
